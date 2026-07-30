@@ -218,6 +218,58 @@ class SipHandler(val ctxt: Context) {
     }
 
     var abandonnedBecauseOfNoPcscf = false
+
+    // Tracks whether we currently believe we have a live, registered IMS session.
+    // Used to decide whether a network-available event should trigger a fresh
+    // connect(), and whether the periodic alarm can just refresh registration
+    // or needs to reconnect from scratch.
+    @Volatile private var sessionActive = false
+    private val reconnecting = AtomicBoolean(false)
+    private var reconnectAttempt = 0
+
+    // Any registration/connect failure funnels through here so we actually
+    // retry instead of silently staying deregistered until the (long) periodic
+    // alarm happens to fire again.
+    fun scheduleReconnect() {
+        sessionActive = false
+        if (!reconnecting.compareAndSet(false, true)) {
+            Rlog.d(TAG, "Reconnect already scheduled, not scheduling another")
+            return
+        }
+        val attempt = reconnectAttempt
+        reconnectAttempt = (reconnectAttempt + 1).coerceAtMost(6)
+        // Exponential backoff: 5s, 10s, 20s, 40s, 80s, capped at 120s
+        val delayMs = (5_000L shl attempt).coerceAtMost(120_000L)
+        Rlog.w(TAG, "Scheduling IMS reconnect attempt in ${delayMs}ms")
+        thread {
+            Thread.sleep(delayMs)
+            reconnecting.set(false)
+            try {
+                connect()
+            } catch (t: Throwable) {
+                Rlog.e(TAG, "Reconnect attempt threw, will retry", t)
+                scheduleReconnect()
+            }
+        }
+    }
+
+    // Called by the periodic keep-alive alarm. If we still think we're
+    // registered, just do a lightweight re-REGISTER refresh; if not, kick off
+    // a full reconnect instead of silently doing nothing.
+    fun ensureRegistered() {
+        if (sessionActive) {
+            try {
+                register()
+            } catch (t: Throwable) {
+                Rlog.e(TAG, "Periodic re-register failed, scheduling reconnect", t)
+                scheduleReconnect()
+            }
+        } else {
+            Rlog.w(TAG, "Periodic check found session inactive, reconnecting")
+            scheduleReconnect()
+        }
+    }
+
     fun connect() {
         abandonnedBecauseOfNoPcscf = false
         Rlog.d(TAG, "Trying to connect to SIP server")
@@ -282,6 +334,7 @@ class SipHandler(val ctxt: Context) {
         if (plainRegReply !is SipResponse || plainRegReply.statusCode != 401) {
             Rlog.w(TAG, "Didn't get expected response from initial register, aborting")
             imsFailureCallback?.invoke()
+            scheduleReconnect()
             return
         }
 
@@ -382,6 +435,7 @@ class SipHandler(val ctxt: Context) {
         if (regReply !is SipResponse || regReply.statusCode != 200) {
             Rlog.w(TAG, "Could not connect, aborting SIP")
             imsFailureCallback?.invoke()
+            scheduleReconnect()
             return
         }
 
@@ -467,6 +521,7 @@ class SipHandler(val ctxt: Context) {
 
                 override fun onLost(network: Network) {
                     Rlog.d(TAG, "IMS network lost")
+                    sessionActive = false
                 }
 
                 override fun onBlockedStatusChanged(network: Network, blocked: Boolean) {
@@ -498,14 +553,19 @@ class SipHandler(val ctxt: Context) {
 
                 override fun onAvailable(_network: Network) {
                     Rlog.d(TAG, "Got IMS network.")
-                    if (!this@SipHandler::network.isInitialized) {
-                        network = _network
+                    network = _network
+                    if (!sessionActive) {
                         thread {
                             Thread.sleep(4000)
-                            connect()
+                            try {
+                                connect()
+                            } catch (t: Throwable) {
+                                Rlog.e(TAG, "connect() on network available failed", t)
+                                scheduleReconnect()
+                            }
                         }
                     } else {
-                        Rlog.d(TAG, "... don't try anything")
+                        Rlog.d(TAG, "... already have an active session, don't try anything")
                     }
                 }
             }
@@ -606,8 +666,16 @@ class SipHandler(val ctxt: Context) {
 
     fun registerCallback(response: SipResponse): Boolean {
         // once we get there all register must be successful
-        // on failure just abort thread, ims will restart
-        require(response.statusCode == 200)
+        // on failure, schedule a reconnect instead of just dying silently
+        if (response.statusCode != 200) {
+            Rlog.w(TAG, "Re-register failed with ${response.statusCode}, scheduling reconnect")
+            imsFailureCallback?.invoke()
+            scheduleReconnect()
+            return true
+        }
+
+        sessionActive = true
+        reconnectAttempt = 0
 
         val r =  Regex("lr;[^>]*")
         val route =

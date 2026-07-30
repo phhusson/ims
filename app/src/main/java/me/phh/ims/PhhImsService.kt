@@ -38,11 +38,16 @@ class PhhImsService : ImsService() {
         val intent = Intent(receiver.ALARM_PERIODIC_REGISTER)
         val pendingIntent =
             PendingIntent.getBroadcast(this, 0, intent, PendingIntent.FLAG_IMMUTABLE)
-        // We want recurring 3000s but recurring alarms don't wake up from
+        // We want a recurring check but recurring alarms don't wake up from
         // doze: alarm will re-arm itself.
+        // Previously this was 3_000_000ms (50 minutes), which meant that if
+        // registration silently dropped (network blip, IMS core reset, etc.)
+        // incoming calls/SMS over VoLTE could be missed for up to 50 minutes
+        // before anything tried to recover. ensureRegistered() is cheap when
+        // the session is healthy, so a much shorter interval is safe.
         alarmManager.setAndAllowWhileIdle(
             AlarmManager.ELAPSED_REALTIME_WAKEUP,
-            SystemClock.elapsedRealtime() + 3_000_000,
+            SystemClock.elapsedRealtime() + 180_000,
             pendingIntent
         )
         Rlog.d(TAG, "Alarm set")
