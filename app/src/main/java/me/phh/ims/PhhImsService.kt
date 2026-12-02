@@ -10,9 +10,11 @@ import android.os.Binder
 import android.os.SystemClock
 import android.telephony.Rlog
 import android.telephony.ims.ImsService
+import android.telephony.ims.feature.ImsFeature
 import android.telephony.ims.feature.MmTelFeature
 import android.telephony.ims.feature.RcsFeature
 import android.telephony.ims.stub.ImsConfigImplBase
+import android.telephony.ims.stub.ImsFeatureConfiguration
 import android.telephony.ims.stub.ImsRegistrationImplBase
 import android.telephony.imsmedia.ImsMediaManager
 
@@ -62,6 +64,14 @@ class PhhImsService : ImsService() {
     override fun createRcsFeature(slotId: Int): RcsFeature? {
         Rlog.d(TAG, "createRcsFeature")
         return null
+    }
+
+    override fun querySupportedImsFeatures(): ImsFeatureConfiguration {
+        Rlog.d(TAG, "querySupportedImsFeatures")
+        return ImsFeatureConfiguration.Builder()
+            .addFeature(0, ImsFeature.FEATURE_MMTEL)
+            .addFeature(0, ImsFeature.FEATURE_EMERGENCY_MMTEL)
+            .build()
     }
 
     val config = PhhImsConfig()
