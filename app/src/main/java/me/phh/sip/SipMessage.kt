@@ -166,6 +166,23 @@ data class SipRequest(
     override val headers = message.headers
     override fun toString(): String = message.toString()
 
+    internal fun ackForFinalFailure(response: SipResponse): SipRequest =
+        inviteTransactionRequest(SipMethod.ACK, response.headers.getValue("to"))
+
+    private fun inviteTransactionRequest(method: SipMethod, to: List<SipHeader>): SipRequest =
+        SipRequest(
+            method,
+            destination,
+            headers.filterKeys {
+                it in setOf("call-id", "from", "route", "max-forwards",
+                    "authorization", "proxy-authorization", "security-verify")
+            } + mapOf(
+                "via" to listOf(headers.getValue("via").first().substringBefore(',').trim()),
+                "to" to to,
+                "cseq" to listOf("${headers.getValue("cseq").first().substringBefore(' ')} $method"),
+            ),
+        )
+
     private fun completeRequestHeaders(): SipHeadersMap {
         val newHeaders = mutableMapOf<String, List<SipHeader>>()
 

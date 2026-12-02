@@ -1122,7 +1122,28 @@ a=sendrecv
                     myHeaders,
                     sdp
                 )
-            setResponseCallback(msg.headers["call-id"]!![0]) { r: SipResponse ->
+            val callId = msg.headers.getValue("call-id").first()
+            val inviteCseq = msg.headers.getValue("cseq").first()
+            var inviteFailed = false
+            setResponseCallback(callId) { r: SipResponse ->
+                if (r.headers["cseq"]?.firstOrNull() == inviteCseq && r.statusCode in 300..699) {
+                    synchronized(socket.gWriter()) { socket.gWriter().write(msg.ackForFinalFailure(r).toByteArray()) }
+                    if (!inviteFailed) {
+                        inviteFailed = true
+                        onCancelledCall?.invoke(Object(), "", mapOf(
+                            "statusCode" to r.statusCode.toString(),
+                            "statusString" to r.statusString,
+                        ))
+                        if (socket is SipConnectionUdp) {
+                            // Timer D keeps the completed INVITE transaction available for retransmissions.
+                            myHandler.postDelayed({ cbLock.withLock { responseCallbacks -= callId } }, 32_000L)
+                        } else {
+                            return@setResponseCallback true
+                        }
+                    }
+                    return@setResponseCallback false
+                }
+                if (inviteFailed) return@setResponseCallback false
                 var resp = r
                 var cseq = resp.headers["cseq"]!![0]
 
@@ -1517,7 +1538,7 @@ a=des:qos mandatory local sendrecv
 a=des:qos mandatory remote sendrecv
 a=conf:qos remote sendrecv
 a=sendrecv
-                       """.trim().toByteArray()
+                       """.trim().toByteArray())
 
             val myHeaders = commonHeaders + //Require: precondition
                 """
