@@ -169,6 +169,9 @@ data class SipRequest(
     internal fun ackForFinalFailure(response: SipResponse): SipRequest =
         inviteTransactionRequest(SipMethod.ACK, response.headers.getValue("to"))
 
+    internal fun cancelForInvite(): SipRequest =
+        inviteTransactionRequest(SipMethod.CANCEL, headers.getValue("to"))
+
     private fun inviteTransactionRequest(method: SipMethod, to: List<SipHeader>): SipRequest =
         SipRequest(
             method,
