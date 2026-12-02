@@ -1517,7 +1517,7 @@ a=des:qos mandatory local sendrecv
 a=des:qos mandatory remote sendrecv
 a=conf:qos remote sendrecv
 a=sendrecv
-                       """.trim().toByteArray()
+                       """.trim().toByteArray())
 
             val myHeaders = commonHeaders + //Require: precondition
                 """
