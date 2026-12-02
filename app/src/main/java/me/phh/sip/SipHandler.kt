@@ -730,7 +730,7 @@ a=curr:qos remote sendrecv
 a=des:qos mandatory local sendrecv
 a=des:qos mandatory remote sendrecv
 a=sendrecv
-                       """.trim().toByteArray()
+                       """.toSdpBody()
 
         currentCall = Call(
             outgoing =  call.outgoing,
@@ -742,7 +742,7 @@ a=sendrecv
             rtpRemoteAddr = call.rtpRemoteAddr,
             rtpRemotePort = call.rtpRemotePort,
             rtpSocket = call.rtpSocket,
-            sdp = request.body,
+            sdp = mySdp,
             hasEarlyMedia = call.hasEarlyMedia,
             )
 
@@ -1081,7 +1081,7 @@ a=curr:qos remote none
 a=des:qos optional local sendrecv
 a=des:qos optional remote sendrecv
 a=sendrecv
-                       """.trim().toByteArray()
+                       """.toSdpBody()
 
             val to = "tel:$phoneNumber;phone-context=ims.mnc$mnc.mcc$mcc.3gppnetwork.org"
             val sipInstance = "<urn:gsma:imei:${imei.substring(0, 8)}-${imei.substring(8, 14)}-0>"
@@ -1235,7 +1235,7 @@ a=sendrecv
                             } else {
                                 line
                             }
-                        }.joinToString("\r\n").toByteArray()
+                        }.joinToString("\n").toSdpBody()
 
                         val msg2 =
                             SipRequest(
@@ -1517,7 +1517,7 @@ a=des:qos mandatory local sendrecv
 a=des:qos mandatory remote sendrecv
 a=conf:qos remote sendrecv
 a=sendrecv
-                       """.trim().toByteArray()
+                       """.toSdpBody())
 
             val myHeaders = commonHeaders + //Require: precondition
                 """
