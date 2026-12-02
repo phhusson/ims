@@ -60,6 +60,56 @@ val keepaliveMessage = "\r\n".toByteArray()
 
 class SipMessageTests {
     @Test
+    fun `voice SDP uses CRLF through the final field and counts all body bytes`() {
+        val sdp = "v=0\no=- 1 2 IN IP6 2001:db8::1\ns=voice\nc=IN IP6 2001:db8::1\n" +
+            "t=0 0\nm=audio 49170 RTP/AVP 97\na=rtpmap:97 AMR/8000/1\na=sendrecv"
+        val expected = sdp.replace("\n", "\r\n") + "\r\n"
+        val body = sdp.toSdpBody()
+        val request = SipRequest(
+            SipMethod.INVITE, "tel:+821000000000",
+            "Content-Type: application/sdp\r\nCSeq: 1 INVITE".toSipHeadersMap(), body
+        )
+        val wire = request.toByteArray().toString(Charsets.UTF_8)
+        val headers = wire.substringBefore("\r\n\r\n")
+        require(headers.lineSequence().any { it == "Content-Length: ${expected.toByteArray().size}" })
+        require(wire.substringAfter("\r\n\r\n") == expected)
+        require(expected.toSdpBody().contentEquals(body))
+    }
+
+    @Test
+    fun `call setup messages end exactly at the declared body length`() {
+        val sdp = "v=0\ns=café\nt=0 0\nm=audio 49170 RTP/AVP 97".toSdpBody()
+        val headers = "Content-Type: application/sdp".toSipHeadersMap()
+        val messages = listOf(
+            SipRequest(SipMethod.INVITE, "tel:+821000000000", headers, sdp),
+            SipRequest(SipMethod.PRACK, "sip:peer@example.com", emptyMap()),
+            SipRequest(SipMethod.UPDATE, "sip:peer@example.com", headers, sdp),
+            SipRequest(SipMethod.ACK, "sip:peer@example.com", emptyMap()),
+            SipResponse(183, "Session Progress", headers, sdp),
+            SipResponse(200, "OK", headers, sdp),
+        )
+        val separator = "\r\n\r\n"
+        for (message in messages) {
+            val wire = message.toByteArray()
+            val wireText = wire.toString(Charsets.UTF_8)
+            val headersEnd = wireText.indexOf(separator)
+            require(headersEnd >= 0)
+            val headerBytes = wireText.substring(0, headersEnd + separator.length).toByteArray().size
+            val body = wire.copyOfRange(headerBytes, wire.size)
+            require(message.headers.getValue("content-length").single().toInt() == body.size)
+            require(body.contentEquals(message.body))
+        }
+        val reader = messages.flatMap { it.toByteArray().asIterable() }.toByteArray()
+            .inputStream().sipReader()
+        for (message in messages) {
+            val parsed = requireNotNull(reader.parseMessage())
+            require(parsed.firstLine == message.firstLine)
+            require(parsed.body.contentEquals(message.body))
+        }
+        require(reader.parseMessage() == null)
+    }
+
+    @Test
     fun `parse single message request`() {
         val reader = messageRequest.inputStream().sipReader()
 
