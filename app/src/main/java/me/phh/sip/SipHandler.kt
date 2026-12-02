@@ -839,7 +839,12 @@ a=sendrecv
                 sequenceNumber++
             }
 
-            val rnnNoise = Rnnoise()
+            val rnnNoise = try {
+                Rnnoise()
+            } catch (e: LinkageError) {
+                Rlog.w(TAG, "RNNoise unavailable, using unfiltered call audio", e)
+                null
+            }
 
             // DANGER: Don't open the mic before the user acknowledged opening the call!
 
@@ -850,14 +855,15 @@ a=sendrecv
 
             var firstPacket = true
 
-            val bufferSize = ((minBufferSize + (rnnNoise.getFrameSize() - 1 )) / rnnNoise.getFrameSize()).toInt() * rnnNoise.getFrameSize()
+            val frameSize = rnnNoise?.getFrameSize() ?: 320
+            val bufferSize = if (rnnNoise == null) frameSize else ((minBufferSize + frameSize - 1) / frameSize) * frameSize
             val buffer = ByteArray(bufferSize)
-            val bufferPostRnnoise = ByteArray(bufferSize)
+            val bufferPostRnnoise = if (rnnNoise == null) buffer else ByteArray(bufferSize)
             while (true) {
                 if (callStopped.get()) break
                 val nRead = audioRecord.read(buffer,0, buffer.size)
                 // Convert buffer from ByteArray to ShortArray
-                rnnNoise.processFrame(buffer, bufferPostRnnoise)
+                rnnNoise?.processFrame(buffer, bufferPostRnnoise)
 
                 val inBufIdx = encoder.dequeueInputBuffer(-1)
                 val inBuf = encoder.getInputBuffer(inBufIdx)!!
@@ -922,6 +928,7 @@ a=sendrecv
             }
             audioRecord.stop()
             audioRecord.release()
+            rnnNoise?.close()
             encoder.stop()
             encoder.release()
         }
