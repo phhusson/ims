@@ -110,6 +110,39 @@ class SipMessageTests {
     }
 
     @Test
+    fun `failure ACK uses the original INVITE transaction and an empty body`() {
+        val invite = SipRequest(
+            SipMethod.INVITE, "tel:+821000000000",
+            """
+                Via: SIP/2.0/UDP 192.0.2.1;branch=z9hG4bKoriginal
+                Via: SIP/2.0/UDP 192.0.2.2;branch=z9hG4bKextra
+                From: <sip:caller@example.com>;tag=local
+                To: <tel:+821000000000>
+                CSeq: 3 INVITE
+                Route: <sip:proxy.example.com;lr>
+                Content-Type: application/sdp
+            """.toSipHeadersMap(),
+            "v=0\r\n".toByteArray(),
+        )
+        val response = SipResponse(400, "Bad Request", """
+            To: <tel:+821000000000>;tag=remote
+            CSeq: 3 INVITE
+        """.toSipHeadersMap())
+        val ack = invite.ackForFinalFailure(response)
+        require(ack.firstLine == "ACK ${invite.destination} SIP/2.0")
+        require(ack.headers["via"] == invite.headers.getValue("via").take(1))
+        require(ack.headers["from"] == invite.headers["from"])
+        require(ack.headers["to"] == response.headers["to"])
+        require(ack.headers["route"] == invite.headers["route"])
+        require(ack.headers["call-id"] == invite.headers["call-id"])
+        require(ack.headers["cseq"] == listOf("3 ACK"))
+        require(ack.headers["content-type"] == null)
+        require(ack.headers["content-length"] == listOf("0"))
+        require(ack.toByteArray().toString(Charsets.UTF_8).substringAfter("\r\n\r\n").isEmpty())
+        require(ack.toByteArray().contentEquals(invite.ackForFinalFailure(response).toByteArray()))
+    }
+
+    @Test
     fun `parse single message request`() {
         val reader = messageRequest.inputStream().sipReader()
 
